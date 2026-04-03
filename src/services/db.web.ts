@@ -26,6 +26,21 @@ export interface TransactionInput {
   isRecurring?: boolean;
 }
 
+export interface PaymentMethod {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+}
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
+  { id: '1', name: 'VISA 4242',  icon: 'credit-card', color: '#1a1f71' },
+  { id: '2', name: 'AMEX Gold',  icon: 'credit-card', color: '#B8860B' },
+  { id: '3', name: 'Main Vault', icon: 'landmark',    color: '#006a33' },
+  { id: '4', name: 'GCash',      icon: 'smartphone',  color: '#007DFF' },
+  { id: '5', name: 'Cash',       icon: 'banknote',    color: '#16a34a' },
+];
+
 export interface DailySummary {
   date: string;
   total_expense: number;
@@ -281,4 +296,88 @@ export function addToGoal(id: number, amount: number): void {
   const goals = loadGoals();
   const g = goals.find(g => g.id === id);
   if (g) { g.current = Math.min(g.current + amount, g.target); saveGoals(goals); }
+}
+
+// ─── Settings ─────────────────────────────────────────────────────────────────
+const SETTINGS_KEY = 'np_settings';
+
+export function getSetting(key: string): string | null {
+  try {
+    const r = localStorage.getItem(SETTINGS_KEY);
+    const obj = r ? JSON.parse(r) : {};
+    return obj[key] ?? null;
+  } catch { return null; }
+}
+
+export function setSetting(key: string, value: string): void {
+  try {
+    const r = localStorage.getItem(SETTINGS_KEY);
+    const obj = r ? JSON.parse(r) : {};
+    obj[key] = value;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(obj));
+  } catch {}
+}
+
+export function getPaymentMethods(): PaymentMethod[] {
+  const raw = getSetting('payment_methods');
+  if (!raw) return [...DEFAULT_PAYMENT_METHODS];
+  try { return JSON.parse(raw); } catch { return [...DEFAULT_PAYMENT_METHODS]; }
+}
+
+export function savePaymentMethods(methods: PaymentMethod[]): void {
+  setSetting('payment_methods', JSON.stringify(methods));
+}
+
+export function getPaymentMethodTotals(month: string): { method: string; total: number }[] {
+  const rows = loadTx().filter(t => t.type === 'expense' && t.date.startsWith(month));
+  const map = new Map<string, number>();
+  for (const t of rows) map.set(t.payment_method, (map.get(t.payment_method) ?? 0) + t.amount);
+  return Array.from(map.entries())
+    .map(([method, total]) => ({ method, total }))
+    .sort((a, b) => b.total - a.total);
+}
+
+// ─── Analytics ────────────────────────────────────────────────────────────────
+
+export function getBalanceHistory(months = 6): { month: string; balance: number }[] {
+  const rows = loadTx();
+  const today = new Date();
+  const result: { month: string; balance: number }[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const nextD = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+    const nextYm = `${nextD.getFullYear()}-${String(nextD.getMonth() + 1).padStart(2, '0')}`;
+    const cutoff = `${nextYm}-01`;
+    const balance = rows
+      .filter(r => r.date < cutoff)
+      .reduce((sum, r) => sum + (r.type === 'income' ? r.amount : -r.amount), 0);
+    result.push({ month: ym, balance });
+  }
+  return result;
+}
+
+export function getRecurringTemplates(): Transaction[] {
+  const seen = new Set<string>();
+  const result: Transaction[] = [];
+  const rows = loadTx()
+    .filter(r => r.is_recurring === 1)
+    .sort((a, b) => b.created_at - a.created_at);
+  for (const tx of rows) {
+    const key = `${tx.type}:${tx.category}:${tx.amount}:${tx.payment_method}`;
+    if (!seen.has(key)) { seen.add(key); result.push(tx); }
+  }
+  return result;
+}
+
+export function stopRecurring(tx: Transaction): void {
+  const rows = loadTx().map(r => {
+    if (r.type === tx.type && r.category === tx.category &&
+        r.amount === tx.amount && r.payment_method === tx.payment_method &&
+        r.is_recurring === 1) {
+      return { ...r, is_recurring: 0 as const };
+    }
+    return r;
+  });
+  saveTx(rows);
 }

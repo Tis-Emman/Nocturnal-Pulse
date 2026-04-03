@@ -1,56 +1,69 @@
-# Welcome to your Expo app 👋
+# Nocturnal Pulse
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A personal budget tracking mobile app built with Expo and React Native. Tracks income, expenses, budgets, and savings goals — fully offline with local SQLite storage.
 
-## Get started
+## Features
 
-1. Install dependencies
+- **Transactions** — log income and expenses across 11 categories, search by description or category, filter by type, swipe to delete, edit in-place, pull-to-refresh
+- **Budget tracking** — set monthly spending limits per category, view real-time progress against each budget
+- **Savings goals** — create goals with custom icons and target amounts, contribute incrementally, track progress with donut charts
+- **Analytics** — daily/weekly bar charts, monthly category breakdown, payment method distribution, running balance history
+- **Recurring transactions** — mark any transaction as recurring and have it auto-generated each month
+- **Payment methods** — manage custom cards/wallets (VISA, AMEX, GCash, Cash, etc.)
+- **CSV export** — share transaction history as a CSV file via the native share sheet
+- **Light/dark theme** — follows system appearance
+- **Philippine Peso (₱)** — locale-aware formatting with `en-PH`
 
-   ```bash
-   npm install
-   ```
+## Screens
 
-2. Start the app
+| Route | Description |
+|---|---|
+| `/` | Transaction feed — search, filter, add, edit, delete |
+| `/pulse` | Monthly budget overview with daily spending chart |
+| `/vault` | Savings goals and balance history |
+| `/charts` | Full analytics — daily, weekly, category, payment method |
+| `/onboarding` | First-run setup |
 
-   ```bash
-   npx expo start
-   ```
+## Tech Stack
 
-In the output, you'll find options to open the app in a
+- **Expo SDK 55** (canary) with Expo Router (file-based routing)
+- **React Native 0.83** / **React 19**
+- **expo-sqlite** — synchronous SQLite for offline-first data persistence
+- **react-native-reanimated 4** + **react-native-gesture-handler** — animations and swipe gestures
+- **react-native-svg** — custom charts (bar, line, donut, area)
+- **lucide-react-native** — icons
+- **TypeScript 5.9** with typed routes and React Compiler enabled
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Database Schema
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+Four tables managed by `src/services/db.ts`:
 
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+transactions  — id, type, amount, category, description, payment_method, date, created_at, is_recurring
+budgets       — category (PK), amount
+goals         — id, title, icon_name, target, current, created_at
+settings      — key (PK), value  (stores payment methods JSON, etc.)
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## Getting Started
 
-### Other setup steps
+```bash
+npm install
+npx expo start
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Open in [Expo Go](https://expo.dev/go), an Android emulator, or an iOS simulator.
 
-## Learn more
+## Project Structure
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```
+src/
+  app/          # Expo Router screens
+  components/   # Reusable UI components and bottom sheets
+  services/
+    db.ts       # SQLite data layer (native)
+    db.web.ts   # SQLite data layer (web)
+  theme.ts      # Color tokens and useTheme hook
+assets/
+  images/       # App icon and splash assets
+```

@@ -23,6 +23,21 @@ export interface TransactionInput {
   isRecurring?: boolean;
 }
 
+export interface PaymentMethod {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+}
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
+  { id: '1', name: 'VISA 4242',  icon: 'credit-card', color: '#1a1f71' },
+  { id: '2', name: 'AMEX Gold',  icon: 'credit-card', color: '#B8860B' },
+  { id: '3', name: 'Main Vault', icon: 'landmark',    color: '#006a33' },
+  { id: '4', name: 'GCash',      icon: 'smartphone',  color: '#007DFF' },
+  { id: '5', name: 'Cash',       icon: 'banknote',    color: '#16a34a' },
+];
+
 export interface DailySummary {
   date: string;
   total_expense: number;
@@ -89,6 +104,11 @@ export function initDb(): void {
       target     REAL    NOT NULL,
       current    REAL    NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     );
   `);
   // Migration: add is_recurring to existing tables that predate it
@@ -310,6 +330,82 @@ export function clearAllData(): void {
 export function addToGoal(id: number, amount: number): void {
   getDb().runSync(
     'UPDATE goals SET current = MIN(current + ?, target) WHERE id=?', [amount, id]
+  );
+}
+
+// ─── Settings ─────────────────────────────────────────────────────────────────
+
+export function getSetting(key: string): string | null {
+  const row = getDb().getFirstSync<{ value: string }>('SELECT value FROM settings WHERE key=?', [key]);
+  return row?.value ?? null;
+}
+
+export function setSetting(key: string, value: string): void {
+  getDb().runSync('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [key, value]);
+}
+
+export function getPaymentMethods(): PaymentMethod[] {
+  const raw = getSetting('payment_methods');
+  if (!raw) return [...DEFAULT_PAYMENT_METHODS];
+  try { return JSON.parse(raw); } catch { return [...DEFAULT_PAYMENT_METHODS]; }
+}
+
+export function savePaymentMethods(methods: PaymentMethod[]): void {
+  setSetting('payment_methods', JSON.stringify(methods));
+}
+
+export function getPaymentMethodTotals(month: string): { method: string; total: number }[] {
+  return getDb().getAllSync<{ method: string; total: number }>(
+    `SELECT payment_method as method, SUM(amount) as total
+     FROM transactions WHERE type='expense' AND date LIKE ?
+     GROUP BY payment_method ORDER BY total DESC`,
+    [`${month}%`]
+  );
+}
+
+// ─── Analytics ────────────────────────────────────────────────────────────────
+
+/** Running net balance for each of the last N months (cumulative). */
+export function getBalanceHistory(months = 6): { month: string; balance: number }[] {
+  const db = getDb();
+  const today = new Date();
+  const result: { month: string; balance: number }[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const nextD = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+    const nextYm = `${nextD.getFullYear()}-${String(nextD.getMonth() + 1).padStart(2, '0')}`;
+    const row = db.getFirstSync<{ balance: number }>(
+      `SELECT SUM(CASE WHEN type='income' THEN amount ELSE -amount END) as balance
+       FROM transactions WHERE date < ?`,
+      [`${nextYm}-01`]
+    );
+    result.push({ month: ym, balance: row?.balance ?? 0 });
+  }
+  return result;
+}
+
+/** Unique recurring transaction templates (one per type+category+amount+method key). */
+export function getRecurringTemplates(): Transaction[] {
+  const db = getDb();
+  const seen = new Set<string>();
+  const result: Transaction[] = [];
+  const rows = db.getAllSync<Transaction>(
+    'SELECT * FROM transactions WHERE is_recurring=1 ORDER BY created_at DESC'
+  );
+  for (const tx of rows) {
+    const key = `${tx.type}:${tx.category}:${tx.amount}:${tx.payment_method}`;
+    if (!seen.has(key)) { seen.add(key); result.push(tx); }
+  }
+  return result;
+}
+
+/** Mark all recurring transactions matching a template key as non-recurring. */
+export function stopRecurring(tx: Transaction): void {
+  getDb().runSync(
+    `UPDATE transactions SET is_recurring=0
+     WHERE type=? AND category=? AND amount=? AND payment_method=? AND is_recurring=1`,
+    [tx.type, tx.category, tx.amount, tx.payment_method]
   );
 }
 
